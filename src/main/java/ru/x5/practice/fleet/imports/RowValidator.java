@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import ru.x5.practice.fleet.FleetFields;
 
 /** Один экземпляр на файл. Справочники загружаются один раз до чтения строк. */
 final class RowValidator {
@@ -19,8 +20,8 @@ final class RowValidator {
     private static final Pattern CATEGORIES = Pattern.compile("[BCD](;[BCD])*");
     private static final Pattern MOMENT = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}");
     private static final Map<String, Pattern> IDS = Map.of(
-            "vehicle_id", Pattern.compile("V-[0-9]{3}"),
-            "driver_id", Pattern.compile("D-[0-9]{3}"),
+            "vehicle_id", FleetFields.VEHICLE_ID,
+            "driver_id", FleetFields.DRIVER_ID,
             "waybill_id", Pattern.compile("WB-[0-9]{6}"),
             "record_id", Pattern.compile("F-[0-9]{6}"),
             "maintenance_id", Pattern.compile("M-[0-9]{5}"));
@@ -81,14 +82,14 @@ final class RowValidator {
                 case "license_number" -> requireFormat(field, value, LICENSE);
                 case "license_categories" -> checked(field, value, CATEGORIES.matcher(value).matches());
                 case "license_category" -> checked(field, value, Set.of("B", "C", "D").contains(value));
-                case "fuel_type" -> checked(field, value, Set.of("diesel", "petrol", "gas").contains(value));
+                case "fuel_type" -> checked(field, value, FleetFields.FUEL_TYPES.contains(value));
                 case "season" -> checked(field, value, Set.of("summer", "winter").contains(value));
                 case "type" -> checked(field, value, dataset == Dataset.VEHICLES
-                        ? Set.of("truck", "car", "bus").contains(value)
+                        ? FleetFields.VEHICLE_TYPES.contains(value)
                         : Set.of("scheduled", "repair").contains(value));
                 case "status" -> checked(field, value, dataset == Dataset.VEHICLES
-                        ? Set.of("active", "decommissioned", "maintenance").contains(value)
-                        : Set.of("active", "dismissed").contains(value));
+                        ? FleetFields.VEHICLE_STATUSES.contains(value)
+                        : FleetFields.DRIVER_STATUSES.contains(value));
                 case "license_valid_until", "hired_at" -> LocalDate.parse(value);
                 case "departure_at", "return_at", "filled_at", "started_at", "finished_at" ->
                         LocalDateTime.parse(requireFormat(field, value, MOMENT));

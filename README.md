@@ -1,8 +1,9 @@
-# Автопарк · импорт данных
+# Автопарк · импорт данных и нарушения
 
 Сервис принимает шесть видов CSV, проверяет строки и сохраняет данные в PostgreSQL.
 Для каждой отклонённой строки он возвращает номер, поле, код ошибки и причину.
 При повторной загрузке корректные записи пропускаются как дубликаты.
+По сохранённым данным сервис показывает карточки машин, водителей и рейсов и строит отчёт о девяти видах нарушений.
 
 **Стек** — Java 21, Spring Boot, Spring JDBC, PostgreSQL и Gradle.
 
@@ -95,6 +96,59 @@ curl.exe -sS -F "file=@$($file.FullName);filename=vehicles.csv" http://localhost
 `{"error":{"code":"EMPTY_FILE","message":"Файл пуст"}}`.
 Возможные коды — `UNKNOWN_DATASET`, `FILE_REQUIRED`, `INVALID_ENCODING`, `EMPTY_FILE` и `MISSING_COLUMNS`.
 
+## Справочники
+
+| Список | Карточка | Фильтры | Сортировка |
+| --- | --- | --- | --- |
+| `GET /vehicles` | `/vehicles/{id}` | `status`, `type`, `fuel_type` | По номеру машины |
+| `GET /drivers` | `/drivers/{id}` | `status` | По номеру водителя |
+| `GET /waybills` | `/waybills/{id}` | `vehicle_id`, `driver_id`, `from`, `to` | По выезду, затем по номеру листа |
+
+В ответе списка `items` содержит текущую страницу, а `total` — число записей после фильтрации на всех страницах.
+Параметр `limit` задаёт размер страницы от 1 до 1000 (по умолчанию 100), `offset` — число пропускаемых записей (по умолчанию 0).
+Даты задаются в формате `YYYY-MM-DD`, обе границы включены. У путевых листов фильтруется дата выезда.
+Неизвестный номер карточки даёт HTTP 404 `NOT_FOUND`, ошибка значения фильтра или пагинации — HTTP 400 `INVALID_PARAMETER`.
+
+```powershell
+Invoke-RestMethod 'http://localhost:8000/vehicles?status=active&type=truck&limit=5' | ConvertTo-Json -Depth 5
+Invoke-RestMethod 'http://localhost:8000/drivers/D-001'
+Invoke-RestMethod 'http://localhost:8000/waybills?vehicle_id=V-003&from=2025-01-01&to=2025-01-31'
+```
+
+## Отчёт о нарушениях
+
+`GET /reports/violations` возвращает объект с именем отчёта `report`, фильтрами `params` и массивом `rows`.
+Параметры `type`, `from` и `to` можно комбинировать. Сервис сначала учитывает историю рейсов и ТО,
+затем отбирает нарушения по дате события. Для топлива это первое число месяца.
+
+```powershell
+$report = Invoke-RestMethod 'http://localhost:8000/reports/violations?type=ODOMETER_GAP&from=2025-04-01&to=2025-06-30'
+$report.rows | ConvertTo-Json -Depth 5
+```
+
+| Тип | Когда появляется запись |
+| --- | --- |
+| `VEHICLE_OVERLAP` | Два рейса одной машины пересекаются по времени |
+| `DRIVER_OVERLAP` | Водитель одновременно участвует в двух рейсах |
+| `LICENSE_CATEGORY_MISMATCH` | Требуемой категории машины нет в списке категорий водителя |
+| `LICENSE_EXPIRED` | Срок прав истёк до дня выезда |
+| `ODOMETER_GAP` | Относительно конца предыдущего листа показание уменьшилось либо выросло более чем на 5 км |
+| `VEHICLE_DECOMMISSIONED` | В рейс вышла списанная машина |
+| `VEHICLE_IN_MAINTENANCE` | Рейс пересекает ТО или ремонт, включая незакрытые работы |
+| `MAINTENANCE_OVERDUE` | Конечный пробег впервые превысил интервал после последнего планового ТО |
+| `FUEL_OVERRUN` | За месяц заправлено больше 110 % расчётной нормы |
+
+Время возвращения исключено из интервала рейса. Совпадение возвращения и следующего выезда допустимо.
+В расчёте топлива летний коэффициент применяется с апреля по октябрь включительно, зимний — с ноября по март.
+При нулевом пробеге и положительной заправке процент отклонения равен `null`.
+Если хотя бы одному рейсу не хватает коэффициента, общий отчёт и фильтр `FUEL_OVERRUN`
+возвращают HTTP 422 `FUEL_NORM_MISSING`. Другие типы доступны отдельно.
+
+[CatalogRepository](src/main/java/ru/x5/practice/fleet/catalog/CatalogRepository.java) выполняет фильтрацию и пагинацию в PostgreSQL.
+[ViolationService](src/main/java/ru/x5/practice/fleet/reports/ViolationService.java) сопоставляет рейсы и рассчитывает нарушения.
+[ServiceHistory](src/main/java/ru/x5/practice/fleet/reports/ServiceHistory.java) отслеживает работы по каждой машине.
+[ViolationRepository](src/main/java/ru/x5/practice/fleet/reports/ViolationRepository.java) группирует пробег и заправки по месяцам.
+
 ## Как читать код
 
 Начните с метода [ImportService.load](src/main/java/ru/x5/practice/fleet/imports/ImportService.java).
@@ -135,7 +189,9 @@ python ../fleet/checker/check.py --url http://127.0.0.1:8000 --dataset ../fleet/
 ```
 
 Программа сама отправляет файлы. Этап «Контракт данных» покрывает группу `import.*`.
-Общая проверка также запускает задания следующих этапов, включая отчёты.
+Для этапа «Нарушения» смотрите также `api.entities` и `reports.violations.*`.
+На открытом наборе найдены все 41 нарушение, включая 11 за второй квартал 2025 года.
+Общая проверка также запускает задания следующих этапов.
 
 | Результат на открытом наборе | Количество |
 | --- | ---: |
