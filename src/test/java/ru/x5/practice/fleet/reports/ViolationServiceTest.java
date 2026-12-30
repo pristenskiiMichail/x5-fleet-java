@@ -12,14 +12,13 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import ru.x5.practice.fleet.api.ApiException;
 import ru.x5.practice.fleet.api.DateRange;
-import ru.x5.practice.fleet.reports.ViolationRepository.FuelMonth;
-import ru.x5.practice.fleet.reports.ViolationRepository.Maintenance;
-import ru.x5.practice.fleet.reports.ViolationRepository.Trip;
+import ru.x5.practice.fleet.reports.ReportRepository.Maintenance;
+import ru.x5.practice.fleet.reports.ReportRepository.Trip;
 
 class ViolationServiceTest {
     private static final LocalDateTime START = LocalDateTime.of(2025, 1, 1, 0, 0);
     private static final DateRange ALL = new DateRange(null, null);
-    private final ViolationRepository repository = mock(ViolationRepository.class);
+    private final ReportRepository repository = mock(ReportRepository.class);
     private final ViolationService service = new ViolationService(repository);
 
     private Trip trip(String id, int fromHour, int toHour, int startKm, int endKm) {
@@ -74,9 +73,9 @@ class ViolationServiceTest {
     @Test
     void fuelThresholdIsStrictAndZeroMileageHasNoPercentage() {
         when(repository.fuelMonths()).thenReturn(List.of(
-                new FuelMonth("V-001", START, 500, BigDecimal.TEN, new BigDecimal("11.00")),
-                new FuelMonth("V-002", START, 500, BigDecimal.TEN, new BigDecimal("11.01")),
-                new FuelMonth("V-003", START, 0, BigDecimal.ZERO, BigDecimal.ONE)));
+                new FuelMonth("V-001", "А001ВС77", "diesel", START, 500, BigDecimal.TEN, new BigDecimal("11.00")),
+                new FuelMonth("V-002", "А002ВС77", "diesel", START, 500, BigDecimal.TEN, new BigDecimal("11.01")),
+                new FuelMonth("V-003", "А003ВС77", "diesel", START, 0, BigDecimal.ZERO, BigDecimal.ONE)));
         var rows = service.find(FUEL_OVERRUN, ALL);
         assertEquals(List.of("V-002", "V-003"), rows.stream().map(Violation::vehicleId).toList());
         assertNull(rows.getLast().details().get("deviation_pct"));
@@ -85,7 +84,7 @@ class ViolationServiceTest {
     @Test
     void missingCoefficientOnlyBlocksFuelChecks() {
         when(repository.fuelMonths()).thenReturn(List.of(
-                new FuelMonth("V-001", START, 0, null, BigDecimal.ZERO)));
+                new FuelMonth("V-001", "А001ВС77", "diesel", START, 0, null, BigDecimal.ZERO)));
         assertThrows(ApiException.class, () -> service.find(null, ALL));
         assertThrows(ApiException.class, () -> service.find(FUEL_OVERRUN, ALL));
         assertTrue(service.find(ODOMETER_GAP, ALL).isEmpty());

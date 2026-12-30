@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.Map;
-import ru.x5.practice.fleet.reports.ViolationRepository.Trip;
+import ru.x5.practice.fleet.reports.ReportRepository.Trip;
 
 record Violation(Type type,
                  @JsonProperty("occurred_at") LocalDateTime occurredAt,

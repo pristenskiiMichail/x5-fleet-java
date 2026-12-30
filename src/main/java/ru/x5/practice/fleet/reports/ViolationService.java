@@ -3,8 +3,6 @@ package ru.x5.practice.fleet.reports;
 import static ru.x5.practice.fleet.reports.Violation.Type.*;
 import static ru.x5.practice.fleet.reports.Violation.forTrip;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -13,19 +11,16 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import ru.x5.practice.fleet.api.ApiException;
 import ru.x5.practice.fleet.api.DateRange;
 import ru.x5.practice.fleet.reports.Violation.Type;
-import ru.x5.practice.fleet.reports.ViolationRepository.FuelMonth;
-import ru.x5.practice.fleet.reports.ViolationRepository.Maintenance;
-import ru.x5.practice.fleet.reports.ViolationRepository.Trip;
+import ru.x5.practice.fleet.reports.ReportRepository.Maintenance;
+import ru.x5.practice.fleet.reports.ReportRepository.Trip;
 
 @Service
 class ViolationService {
-    private static final BigDecimal OVERRUN_FACTOR = new BigDecimal("1.10");
-    private final ViolationRepository repository;
+    private final ReportRepository repository;
 
-    ViolationService(ViolationRepository repository) {
+    ViolationService(ReportRepository repository) {
         this.repository = repository;
     }
 
@@ -48,6 +43,18 @@ class ViolationService {
                 .toList();
     }
 
+    Map<String, Integer> driverViolationCounts(DateRange range) {
+        List<Violation> rows = new ArrayList<>();
+        checkTrips(EnumSet.of(DRIVER_OVERLAP, LICENSE_CATEGORY_MISMATCH, LICENSE_EXPIRED), rows);
+        Map<String, Integer> totals = new HashMap<>();
+        for (Violation row : rows) {
+            if (range.contains(row.occurredAt().toLocalDate())) {
+                totals.merge(row.driverId(), 1, Integer::sum);
+            }
+        }
+        return totals;
+    }
+
     private void checkTrips(EnumSet<Type> types, List<Violation> result) {
         boolean needsService = types.contains(MAINTENANCE_OVERDUE) || types.contains(VEHICLE_IN_MAINTENANCE);
         Map<String, List<Maintenance>> maintenance = needsService ? repository.maintenanceByVehicle() : Map.of();
@@ -67,7 +74,7 @@ class ViolationService {
             if (types.contains(ODOMETER_GAP)) {
                 checkOdometer(trip, previous.put(trip.vehicleId(), trip), result);
             }
-            checkEligibility(trip, result);
+            checkEligibility(trip, types, result);
             if (needsService) {
                 history.computeIfAbsent(trip.vehicleId(), id ->
                         new ServiceHistory(maintenance.getOrDefault(id, List.of()), trip.initialServiceKm()))
@@ -97,37 +104,23 @@ class ViolationService {
         }
     }
 
-    private void checkEligibility(Trip trip, List<Violation> result) {
-        if (!trip.categories().contains(trip.requiredCategory())) {
+    private void checkEligibility(Trip trip, EnumSet<Type> types, List<Violation> result) {
+        if (types.contains(LICENSE_CATEGORY_MISMATCH) && !trip.categories().contains(trip.requiredCategory())) {
             result.add(forTrip(LICENSE_CATEGORY_MISMATCH, trip, null, Map.of(
                     "required", trip.requiredCategory(), "driver_categories", trip.categories())));
         }
-        if (trip.validUntil().isBefore(trip.departure().toLocalDate())) {
+        if (types.contains(LICENSE_EXPIRED) && trip.validUntil().isBefore(trip.departure().toLocalDate())) {
             result.add(forTrip(LICENSE_EXPIRED, trip, null, Map.of("license_valid_until", trip.validUntil())));
         }
-        if (trip.decommissioned()) {
+        if (types.contains(VEHICLE_DECOMMISSIONED) && trip.decommissioned()) {
             result.add(forTrip(VEHICLE_DECOMMISSIONED, trip, null, Map.of()));
         }
     }
 
     private void checkFuel(FuelMonth month, List<Violation> result) {
-        if (month.norm() == null) {
-            throw new ApiException(422, "FUEL_NORM_MISSING", "Отсутствует сезонный коэффициент расхода топлива");
+        if (month.overrun()) {
+            result.add(new Violation(FUEL_OVERRUN, month.month(), month.vehicleId(), null,
+                    "vehicle_month", month.vehicleId(), null, month.violationDetails()));
         }
-        if (month.actual().compareTo(month.norm().multiply(OVERRUN_FACTOR)) <= 0) {
-            return;
-        }
-        BigDecimal percent = month.norm().signum() == 0 ? null
-                : month.actual().subtract(month.norm()).movePointRight(2)
-                .divide(month.norm(), 1, RoundingMode.HALF_UP);
-        Map<String, Object> details = new HashMap<>();
-        details.put("year", month.month().getYear());
-        details.put("month", month.month().getMonthValue());
-        details.put("mileage_km", month.mileage());
-        details.put("norm_liters", month.norm().setScale(2, RoundingMode.HALF_UP));
-        details.put("actual_liters", month.actual().setScale(2, RoundingMode.HALF_UP));
-        details.put("deviation_pct", percent);
-        result.add(new Violation(FUEL_OVERRUN, month.month(), month.vehicleId(), null,
-                "vehicle_month", month.vehicleId(), null, details));
     }
 }

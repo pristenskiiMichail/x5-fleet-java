@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import ru.x5.practice.fleet.reports.Violation.Type;
-import ru.x5.practice.fleet.reports.ViolationRepository.Maintenance;
-import ru.x5.practice.fleet.reports.ViolationRepository.Trip;
+import ru.x5.practice.fleet.reports.ReportRepository.Maintenance;
+import ru.x5.practice.fleet.reports.ReportRepository.Trip;
 
 /** Состояние одной машины при обходе рейсов по времени выезда. */
 final class ServiceHistory {

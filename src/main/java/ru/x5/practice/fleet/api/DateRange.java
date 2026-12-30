@@ -6,17 +6,17 @@ import java.util.Map;
 
 public record DateRange(LocalDate from, LocalDate to) {
     public static DateRange parse(Map<String, String> params) {
-        LocalDate from = date(params, "from");
-        LocalDate to = date(params, "to");
+        LocalDate from = params.containsKey("from") ? requiredDate(params, "from") : null;
+        LocalDate to = params.containsKey("to") ? requiredDate(params, "to") : null;
         if (from != null && to != null && from.isAfter(to)) {
             throw ApiException.invalid("from/to");
         }
         return new DateRange(from, to);
     }
 
-    private static LocalDate date(Map<String, String> params, String key) {
+    public static LocalDate requiredDate(Map<String, String> params, String key) {
         if (!params.containsKey(key)) {
-            return null;
+            throw ApiException.invalid(key);
         }
         try {
             LocalDate value = LocalDate.parse(params.get(key));
